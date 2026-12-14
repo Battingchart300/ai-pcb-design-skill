@@ -55,6 +55,7 @@
     },
     {
       "footprint": "0805",
+      "mpn": "CL21A106KAYNNNE",
       "pins": [
         "1",
         "2"

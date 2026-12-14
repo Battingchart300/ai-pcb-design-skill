@@ -1,0 +1,3 @@
+{"thermal": {"ambient_c": 50, "parts": [
+  {"ref": "U1", "power_w": 2.0, "theta_ja_c_per_w": 50,
+   "tj_max_c": 125, "margin_c": 10}]}}

@@ -2,25 +2,33 @@
 """run_all.py — run every kit check on a board and summarise.
 
 This is a convenience runner for the kit. It runs drc_check, bom_check,
-trace_width and rules_check and prints one combined summary with a
-single audit log.
+trace_width, rules_check and the four calculators (impedance_check,
+voltage_drop_check, thermal_check, crystal_check) and prints one
+combined summary with a single audit log.
 
-With no arguments it runs on the example files in kit/examples/ — those
-contain INTENTIONAL errors (they demonstrate what the checks catch),
-so the expected result there is FAIL; see kit/README.md for the
+With no arguments it runs on the example files in kit/examples/ — the
+board/BOM/nets/spec examples contain INTENTIONAL errors (they
+demonstrate what the checks catch), so the expected overall result
+there is FAIL, while the calculator example (calc_spec.json) is a
+clean spec and its four checks PASS; see kit/README.md for the
 expected findings per file.
 
 With arguments it runs the same checks on YOUR files instead:
 
     python run_all.py --pcb my_board.kicad_pcb --bom my_bom.csv \
-        --nets my_nets.csv --spec my_spec.json
+        --nets my_nets.csv --spec my_spec.json --calc-spec my_spec.json
+
+The calculator checks read their sections (diff_pairs, power_nets,
+thermal, crystals) from --calc-spec, which may be the same file as
+--spec; a section that is absent is reported SKIP by that calculator
+(exit 0), never a silent pass.
 
 Each argument is independent: give only the ones you have, the rest
 keep their example defaults.
 
 Usage:
     python run_all.py [--json] [--pcb FILE] [--bom FILE]
-                      [--nets FILE] [--spec FILE]
+                      [--nets FILE] [--spec FILE] [--calc-spec FILE]
 
 Exit codes: 0 = all checks pass, 1 = at least one check fails,
 2 = a check could not run (setup error).
@@ -34,7 +42,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "1.2.7"
+VERSION = "1.4.0"
 SCRIPT = "run_all"
 CREDIT = "Made by PTS6845 — https://battingchart300.github.io"
 
@@ -56,12 +64,17 @@ def main(argv=None):
     ap.add_argument("--spec", default="examples/spec.json",
                     help="spec file for rules_check.py "
                          "(default: examples/spec.json)")
+    ap.add_argument("--calc-spec", default="examples/calc_spec.json",
+                    help="spec file with diff_pairs/power_nets/thermal/"
+                         "crystals sections for the four calculators "
+                         "(default: examples/calc_spec.json)")
     args = ap.parse_args(argv)
 
     on_examples = (args.pcb == "examples/sample.kicad_pcb" and
                    args.bom == "examples/sample_bom.csv" and
                    args.nets == "examples/nets.csv" and
-                   args.spec == "examples/spec.json")
+                   args.spec == "examples/spec.json" and
+                   args.calc_spec == "examples/calc_spec.json")
 
     started = datetime.now(timezone.utc).isoformat()
     kit_dir = Path(__file__).resolve().parent
@@ -71,6 +84,10 @@ def main(argv=None):
         ("bom_check", ["bom_check.py", args.bom]),
         ("trace_width", ["trace_width.py", "--check-csv", args.nets]),
         ("rules_check", ["rules_check.py", args.spec]),
+        ("impedance_check", ["impedance_check.py", args.calc_spec]),
+        ("voltage_drop_check", ["voltage_drop_check.py", args.calc_spec]),
+        ("thermal_check", ["thermal_check.py", args.calc_spec]),
+        ("crystal_check", ["crystal_check.py", args.calc_spec]),
     ]
 
     results = []
@@ -113,8 +130,10 @@ def main(argv=None):
         print(f"Overall: {passed}/{len(results)} checks pass. "
               f"Exit code: {worst}.")
         if worst == 1 and on_examples:
-            print("Note: the example files contain intentional errors, "
-                  "so FAIL is the expected result here.")
+            print("Note: the board/BOM/nets/spec example files contain "
+                  "intentional errors, so FAIL is the expected overall "
+                  "result here; the calculator example is clean and "
+                  "its four checks pass.")
 
     # Audit log goes to STDERR, never stdout: with --json, stdout must
     # be parseable JSON only (fixed in v1.2.3).
@@ -123,7 +142,8 @@ def main(argv=None):
     print(f"started: {started} UTC", file=sys.stderr)
     print(f"kit: {kit_dir}", file=sys.stderr)
     print(f"inputs: pcb={args.pcb} bom={args.bom} "
-          f"nets={args.nets} spec={args.spec}", file=sys.stderr)
+          f"nets={args.nets} spec={args.spec} "
+          f"calc_spec={args.calc_spec}", file=sys.stderr)
     for r in results:
         print(f"  - {r['check']}: {r['result']} (exit {r['exit_code']})",
               file=sys.stderr)

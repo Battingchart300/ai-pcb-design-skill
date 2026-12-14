@@ -2,9 +2,53 @@
 
 Teach AI models to design PCBs — from a single prompt to a manufacturable board: schematic, layout, DRC checks, KiCad 10+ output and scripts.
 
-**Version:** 1.2.7 — 2026-11-27
+**Version:** 1.4.0 — 2026-12-13
 
 ## Changelog
+
+### v1.4.0 — 2026-12-13
+
+Four new calculators in `kit/` (SKILL.md §5.6–§5.9), all labelled
+ESTIMATE with assumptions printed:
+
+- **`impedance_check.py`** — differential-pair impedance (IPC-2141
+  microstrip + stripline) from a spec `diff_pairs` section, with a
+  suggested width to hit the target and a CLI calculator mode.
+  `er` is required from your fab stackup — never defaulted.
+- **`voltage_drop_check.py`** — DC drop + power loss along a power
+  trace from a spec `power_nets` section (default max drop 5% of
+  rail, config `calculators.voltage_drop_max_pct`).
+- **`thermal_check.py`** — junction temperature `TJ = TA + P·θJA`
+  from a spec `thermal` section. θJA and `tj_max_c` come from the
+  datasheet, never invented; JEDEC-board caveat printed.
+- **`crystal_check.py`** — crystal load-capacitance check
+  (`CL_eff = C1·C2/(C1+C2) + stray`) and equal-cap sizing
+  `C = 2·(CL − stray)` from a spec `crystals` section. `stray_pf`
+  is required — estimated by the designer, never assumed.
+
+Shared contract: an absent section is NOTE + SKIP (exit 0); a present
+section missing a required input is an UNKNOWN error (exit 1) —
+never assumed, never a silent pass. `run_all.py` now runs all eight
+checks (`--calc-spec`, default `examples/calc_spec.json`, a clean
+all-PASS calculator example); on the examples it reports 4/8 pass,
+exit 1, because the board/BOM/nets/spec examples still contain
+intentional errors. Defaults live in `kit/config.json` under
+`calculators`. 4 new regression fixtures; pytest suite now 50 tests.
+
+### v1.3.0 — 2026-12-13
+
+Silent-pass audit of `rules_check.py` — inputs that used to PASS now FAIL:
+
+- **Two disjoint nets sharing one name** (e.g. two `GND` entries) → `duplicate-net-name`. The spec read as one ground; the board would get two islands.
+- **A net with no name** → `net-missing-name`; **a pin listed twice in one net** → `duplicate-pin-in-net` (previously misreported as a fake pin-on-two-nets).
+- **A value of `UNVERIFIED`** → `part-missing-value` (same rule as footprint since v1.2.7).
+- **A part with no MPN** → `part-missing-mpn` (config `bom.require_mpn`, the Stage 1 gate).
+- **A bad `outline_mm`** (negative, zero, text) → `board-bad-outline`. An unknown fab name now warns (`unknown-fab`, config `known_fabs`).
+- **Decoupling check tightened:** when a part declares `power_pins`, the capacitor must share a net with one of those pins — a filter cap on a signal net no longer counts as decoupling.
+- **Capacitance parser** accepts `10µF`, `4.7u`, `100n`, `10mF` — a real 10µF bulk cap used to trigger a false no-bulk-cap warning.
+- **New §6.5 placement priorities P0–P7** and a **bring-up plan** in §10 (test points, fiducials, ordered power-up).
+
+6 new regression fixtures; pytest suite now 22 tests. Example results unchanged.
 
 ### v1.2.7 — 2026-11-27
 
@@ -15,7 +59,7 @@ Teach AI models to design PCBs — from a single prompt to a manufacturable boar
 - **`no_connect` with a nonexistent pin** (e.g. `Z99.1`) → `unknown-reference`.
 - **A footprint of `UNVERIFIED`** → `part-missing-footprint` (same rule as the BOM MPN check, case-insensitive).
 
-New regression fixtures in `kit/examples/` and a pytest suite in `tests/` (9 tests). Example results unchanged.
+New regression fixtures in `kit/examples/` and a pytest suite in `tests/` (11 tests). Example results unchanged.
 
 ### v1.2.6 — 2026-11-25
 
@@ -240,7 +284,11 @@ ai-pcb-design-skill/
     ├── bom_check.py    # checks on a BOM CSV
     ├── trace_width.py  # IPC-2221 trace-width calculator
     ├── rules_check.py  # spec-first lint (spec.json)
-    ├── run_all.py      # runs all four checks on the examples
+    ├── impedance_check.py    # diff-pair impedance estimate (IPC-2141)
+    ├── voltage_drop_check.py # DC drop along a power trace
+    ├── thermal_check.py      # junction temperature (theta-JA)
+    ├── crystal_check.py      # crystal load caps check/sizing
+    ├── run_all.py      # runs all eight checks on the examples
     └── examples/       # sample inputs with intentional errors
 ```
 
@@ -248,8 +296,18 @@ ai-pcb-design-skill/
 
 ```bash
 # 1. Write a spec for your board (see SKILL.md §2 and kit/examples/spec.json)
+#    (my-board/ below is YOUR project folder — it does not exist in this
+#    repo; to try the scripts first, point them at kit/examples/ instead,
+#    e.g. python kit/impedance_check.py kit/examples/calc_spec.json)
 # 2. Lint the spec — fix errors before drawing anything
 python kit/rules_check.py my-board/spec.json
+
+# 2b. Calculators (declare diff_pairs / power_nets / thermal / crystals
+#     sections in the spec — see SKILL.md §5.6-§5.9; absent = SKIP)
+python kit/impedance_check.py my-board/spec.json
+python kit/voltage_drop_check.py my-board/spec.json
+python kit/thermal_check.py my-board/spec.json
+python kit/crystal_check.py my-board/spec.json
 
 # 3. Design the board in KiCad 10+ (or EasyEDA — see SKILL.md §9),
 #    then check it
@@ -275,7 +333,7 @@ stdout stays parseable) — the log is the proof the check ran.
 
 ## Roadmap
 
-### v1.3 (planned)
+### Next (planned)
 
 - Full EasyEDA API automation (running bridge + complete command set)
 - EMC pre-compliance check (44 rules, 18 categories)
@@ -283,8 +341,6 @@ stdout stays parseable) — the log is the proof the check ran.
   substitutes, 5 boards + 2 spares per part)
 - Structured datasheet extraction (typed facts, cache, confidence
   low/medium/high, stop rule)
-- Placement recipes and priorities (P0–P7)
-- Bring-up + test points (fiducials, SWD/JTAG, bring-up plan)
 - Library of verified sub-circuits (LDO, USB-C, ESP32 core, …)
 - DDR length tuning (method: DQS/CK first, mm and ps)
 - 4-layer plane escalation
@@ -293,7 +349,7 @@ stdout stays parseable) — the log is the proof the check ran.
 - Audit log / run cache across runs
 - Design documentation (design brief, PDF document)
 
-### v1.4 (ideas)
+### v1.5 (ideas)
 
 - DDR4 routing (after DDR2/DDR3 is proven)
 - More verified sub-circuits from real built boards

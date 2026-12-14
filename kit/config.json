@@ -5,7 +5,21 @@
     "require_mpn": true,
     "spare_parts_per_part": 2
   },
+  "calculators": {
+    "crystal_tolerance_pct": 10,
+    "default_copper_oz": 1,
+    "impedance_tolerance_pct": 10,
+    "note": "Defaults for the v1.4.0 calculators (impedance_check, voltage_drop_check, thermal_check, crystal_check). Source: design-to defaults chosen by the skill (impedance/crystal tolerance 10% is a common fab/datasheet class, 5% max DC drop, 10 C thermal margin, 20 C copper temperature, 1 oz = 35 um copper) — NOT fab or datasheet values for your board. Per-entry values in the spec override these. er, theta_ja_c_per_w, tj_max_c and stray_pf are deliberately NOT here: they come from your fab stackup / datasheet / layout estimate and the scripts refuse to assume them.",
+    "thermal_margin_c": 10,
+    "voltage_drop_max_pct": 5,
+    "voltage_drop_temp_c": 20
+  },
   "comment": "User-editable rules for the ai-pcb-design-skill kit. Edit the numbers here and every kit script picks them up. Values are the skill's DESIGN-TO values (stricter than fab minimums). Fab minimums are listed separately under fab_limits and are the floor, not the target.",
+  "corner_fix": {
+    "chamfer_mm": 0.5,
+    "enabled": true,
+    "note": "Automatic 90-degree corner fix (fix_corners.py). chamfer_mm is the default chamfer length; each corner is chamfered by min(chamfer_mm, half of the shorter segment). Set enabled to false to only report corners without fixing them."
+  },
   "design_rules": {
     "component_to_edge_mm": 1.0,
     "copper_to_edge_mm": 0.3,
@@ -55,6 +69,16 @@
     "toner_min_pitch_mm": 0.65,
     "toner_min_trace_mm": 0.5
   },
+  "known_fabs": [
+    "jlcpcb",
+    "pcbway",
+    "oshpark",
+    "aisler",
+    "home-photoresist",
+    "home-toner",
+    "home-cnc"
+  ],
+  "known_fabs_note": "Fab names rules_check.py recognises. An unknown fab in a spec is a warning: verify its limits on the fab capability page and add it here. Home methods are in SKILL.md section 7.",
   "layers": {
     "allowed_counts": [
       1,
@@ -77,10 +101,5 @@
     "trace_current_delta_t_c": 10
   },
   "skill": "ai-pcb-design-skill",
-  "version": "1.2.7",
-  "corner_fix": {
-    "chamfer_mm": 0.5,
-    "enabled": true,
-    "note": "Automatic 90-degree corner fix (fix_corners.py). chamfer_mm is the default chamfer length; each corner is chamfered by min(chamfer_mm, half of the shorter segment). Set enabled to false to only report corners without fixing them."
-  }
+  "version": "1.4.0"
 }

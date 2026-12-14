@@ -70,7 +70,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "1.2.7"
+VERSION = "1.4.0"
 SCRIPT = "fix_corners"
 
 MIN_CHAMFER_MM = 0.05  # a chamfer shorter than this is not worth cutting

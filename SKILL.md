@@ -5,9 +5,11 @@ description: Teaches an AI assistant to design PCBs from a single prompt to a ma
 
 # ai-pcb-design-skill
 
-**Version:** 1.2.7 — 2026-11-27
+**Version:** 1.4.0 — 2026-12-13
 
-**v1.2.7 — 2026-11-27 (4-skill audit fixes):** `rules_check.py` now fails four inputs that used to pass: a `power_pins` value that is not a list (e.g. `power_pins: 42` → `power_pins-not-a-list`), a net pin given as an object instead of a string label (`net-pin-not-a-string`), a `no_connect` entry naming a part that is not in the spec (e.g. `Z99.1` → `unknown-reference`), and a footprint of `UNVERIFIED`, which counts as missing — same rule as the BOM MPN check (`part-missing-footprint`, matched case-insensitively). New regression fixtures in `kit/examples/` and a pytest suite in `tests/` (9 tests). Example results unchanged: spec.json 1 error / 3 warnings, sample_bom.csv 3 errors / 1 warning, nets.csv 1 fail, DRC samples 24 / 13 / 2 errors.
+**v1.4.0 — 2026-12-13 (four calculators):** new kit scripts `impedance_check.py` (IPC-2141 differential impedance, microstrip + stripline, with suggested width and a CLI calculator mode), `voltage_drop_check.py` (DC drop + power loss along a power trace), `thermal_check.py` (TJ = TA + P·θJA with JEDEC-board caveat) and `crystal_check.py` (load-capacitance check + equal-cap sizing). They read `diff_pairs` / `power_nets` / `thermal` / `crystals` sections from a spec JSON (see §5.6–§5.9): an absent section is NOTE + SKIP (exit 0), a present section missing a required input (`er`, `theta_ja_c_per_w`, `tj_max_c`, `stray_pf`, …) is an UNKNOWN error (exit 1) — those values come from the fab stackup / datasheet / layout estimate and are never assumed or invented. All results are labelled ESTIMATE with assumptions printed. Defaults live in `config.json` under `calculators`. `run_all.py` runs all eight checks (`--calc-spec`, default `examples/calc_spec.json`, a clean all-PASS example); the board/BOM/nets/spec examples still FAIL on purpose, so `run_all.py` on the examples is 4/8 pass, exit 1. 4 new regression fixtures (`regression_calc_*.json`), pytest suite now 50 tests.
+**v1.3.0 — 2026-12-13 (silent-pass audit + placement/bring-up):** `rules_check.py` now fails inputs that used to pass silently: two disjoint nets sharing one name (`duplicate-net-name` — the spec reads as one ground, the board gets two islands), a net with no name (`net-missing-name`), a pin listed twice in one net (`duplicate-pin-in-net`, previously misreported as a fake pin-on-two-nets), a value of `UNVERIFIED` (`part-missing-value`, same rule as footprint), a part with no MPN (`part-missing-mpn`, gated by config `bom.require_mpn`, the Stage 1 gate), and a non-positive or non-numeric `outline_mm` (`board-bad-outline`). An unknown fab name is now a warning (`unknown-fab`, config `known_fabs`). The decoupling check is stricter: when a part declares `power_pins`, the capacitor must share a net with one of those pins — a filter cap on a signal net no longer counts as decoupling. The capacitance parser accepts `10µF`, `4.7u`, `100n` and `10mF` (a real 10µF bulk cap used to trigger a false no-bulk-cap warning). New §6.5 placement priorities P0–P7 and a bring-up plan in §10 (test points, fiducials, ordered power-up). 6 new regression fixtures, pytest suite now 22 tests. Example results unchanged: spec.json 1 error / 3 warnings, sample_bom.csv 3 errors / 1 warning, nets.csv 1 fail, DRC samples 24 / 13 / 2 errors.
+**v1.2.7 — 2026-11-27 (4-skill audit fixes):** `rules_check.py` now fails four inputs that used to pass: a `power_pins` value that is not a list (e.g. `power_pins: 42` → `power_pins-not-a-list`), a net pin given as an object instead of a string label (`net-pin-not-a-string`), a `no_connect` entry naming a part that is not in the spec (e.g. `Z99.1` → `unknown-reference`), and a footprint of `UNVERIFIED`, which counts as missing — same rule as the BOM MPN check (`part-missing-footprint`, matched case-insensitively). New regression fixtures in `kit/examples/` and a pytest suite in `tests/` (11 tests). Example results unchanged: spec.json 1 error / 3 warnings, sample_bom.csv 3 errors / 1 warning, nets.csv 1 fail, DRC samples 24 / 13 / 2 errors.
 **v1.2.6 — 2026-11-25 (Wave-2 Codex audit fixes):** `bom_check.py` no longer skips the MPN check when the BOM has no MPN column (that is an error when MPN is required), and `UNVERIFIED` in the MPN or Footprint column counts as missing. `rules_check.py` now enforces strict completeness (new check 13): every part needs a value, a footprint and a non-empty pins list, every net needs at least one pin, and the board section must have a name, layers and fab — a spec of {"ref": "U1"} with empty nets no longer passes. `trace_width.py` rejects non-finite or non-positive numeric inputs (inf/NaN/zero/negative current, copper weight, temperature rise or actual width) with a clean error, and a header-only CSV now FAILs instead of passing with zero rows checked. Credit line added: "Made by PTS6845 — https://battingchart300.github.io" in the SKILL.md and README.md footers and in the `run_all.py` audit log (code constant CREDIT, no online check, no behaviour change, no --json schema change). Example results unchanged: spec.json 1 error / 3 warnings, sample_bom.csv 3 errors / 1 warning, nets.csv 1 fail, DRC samples 24 / 13 / 2 errors.
 **v1.2.5 — 2026-11-24 (Codex audit fixes, ChatGPT Codex / GPT-6 audit of v1.2.4, 160 tests + KiCad 9.0.2):** `fix_corners.py` never disconnects a pad — a chamfer that would leave a pad or via unconnected is reverted and reported (`corners_reverted`); new segments write the numeric net id only (`(net <id>)`, KiCad 9.0.2 refused the old name form); the regression check now compares DRC on the ORIGINAL input (before, `--in-place` compared the file with itself); `--output` pointing at the input is refused without `--in-place`. `drc_check.py` now verifies real connectivity per net (union-find over pads, segments, arcs and vias — two distant pads of one net no longer pass); a via is checked on every layer it spans (not just F.Cu/B.Cu); edge clearance is measured from the copper edge (centreline minus half the trace width). Example counts changed: `sample.kicad_pcb` 14 → **24 errors**, `sample_clearance.kicad_pcb` 5 → **13**, `sample_rotated.kicad_pcb` 0 → **2** (all new errors are genuine `unrouted-net` findings; the rotated fixture still reports 0 shorts).
 **v1.2.4 — 2026-11-24 (re-audit fixes, ChatGPT re-audit of v1.2.3):**
@@ -194,7 +196,11 @@ python kit/rules_check.py spec.json
 Errors that stop the work: unknown reference, a pin number the symbol
 does not have, a pin on two nets at once (a short), a pin in a net and
 in `no_connect`, a power input pin with no connection, a forbidden
-3-layer board or an unsupported layer count.
+3-layer board or an unsupported layer count, two nets sharing one name
+or a net with no name, a pin listed twice in one net, a part with no
+value / footprint / MPN (or `UNVERIFIED` in any of them), and a board
+outline that is not `[width, height]` in positive millimetres. An
+unknown fab name warns — its design rules are not in config.
 
 Warnings to resolve or justify in a note: an IC rail with no capacitor
 to ground, a rail with no bulk capacitor (at least 10 µF), SDA/SCL with
@@ -671,6 +677,94 @@ conductors either side of the gap*, not the highest rail on the board.
 - Avoid vias in differential pairs and under crystals; do not tent a
   via you need to probe.
 
+
+### 5.6 Differential impedance — `kit/impedance_check.py` (ESTIMATE)
+
+Spec section `diff_pairs`: `[{name, type, target_ohm, tolerance_pct,
+width_mm, spacing_mm, height_mm, copper_oz | thickness_um, er}]`.
+`type` is `microstrip` (outer layer over a plane; `height_mm` =
+dielectric height to the plane) or `stripline` (inner layer between
+planes; `height_mm` = plane-to-plane `b`). `spacing_mm` is
+edge-to-edge. `tolerance_pct` defaults to 10 (config `calculators`),
+`copper_oz` to 1 (35 µm). **`er` is required and never defaulted** —
+declare it from your fab's stackup document (FR-4 ≈ 4.2–4.7); a
+missing `er` is an UNKNOWN error, not a silent 4.3.
+
+IPC-2141 closed forms (`t` = copper thickness):
+
+- Microstrip: `Z0 = 87/√(er+1.41) · ln(5.98h/(0.8w+t))`,
+  `Zdiff = 2·Z0·(1 − 0.48·exp(−0.96·s/h))`
+- Stripline: `Z0 = 60/√er · ln(1.9b/(0.8w+t))`,
+  `Zdiff = 2·Z0·(1 − 0.347·exp(−2.9·s/b))`
+
+FAIL outside tolerance, WARN past half the tolerance or when
+microstrip `w/h` is outside the fit validity range 0.1–2. The script
+prints a **suggested width** (bisection) that hits the target at the
+same spacing. CLI mode without a spec file:
+`python kit/impedance_check.py --type microstrip --target 90 --width
+0.25 --spacing 0.15 --height 0.21 --er 4.3` (`--er` required there
+too). **Estimate limits:** no solder mask, etch trapezoid, glass
+weave or dispersion — expect ~±5–10% vs a 2D field solver or the fab
+coupon. It catches gross errors (wrong width/layer/stackup height);
+for controlled impedance give the fab the target and let them adjust
+geometry to their real stackup (§6.2).
+
+### 5.7 DC voltage drop — `kit/voltage_drop_check.py` (ESTIMATE)
+
+Spec section `power_nets`: `[{name, rail_v, current_a, length_mm,
+width_mm, copper_oz, temp_c, max_drop_pct, return_same_as_feed}]`.
+`rail_v`/`current_a`/`length_mm`/`width_mm` are required;
+`copper_oz` defaults to 1, `temp_c` (copper temperature) to 20 °C —
+stated in the output, declare the real temperature for a hot board —
+and `max_drop_pct` to 5 (config `calculators.voltage_drop_max_pct`).
+`return_same_as_feed: true` counts the drop twice (return through an
+identical trace); absent/false means a plane return whose drop is
+neglected, and the script says so.
+
+Model: `R = ρ·L/A·(1 + 0.00393·(T−20))`, `ρ = 1.68e-8 Ω·m`,
+`A = width × copper thickness`; drop `= I·R`, loss `= I²·R`. FAIL
+above `max_drop_pct`, WARN above half; the message prints the width
+that would just meet the budget. **Estimate limits:** straight
+uniform DC trace only — vias, connectors, neck-downs and plane
+spreading resistance are not included. This is the voltage left at
+the load; width-for-heating is §5.2 / `trace_width.py`. Both pass.
+
+### 5.8 Junction temperature — `kit/thermal_check.py` (ESTIMATE)
+
+Spec section `thermal`: `{ambient_c, parts: [{ref, power_w,
+theta_ja_c_per_w, tj_max_c, margin_c}]}`. `TJ = TA + P·θJA`. FAIL at
+`TJ ≥ tj_max_c`, WARN within `margin_c` (default 10 °C, config
+`calculators`) of it; the message prints the max power that keeps
+the margin. **`theta_ja_c_per_w` and `tj_max_c` are required from
+the datasheet and never invented** — missing either is an UNKNOWN
+error. `ambient_c` is the air inside the enclosure at worst case,
+not room temperature. **JEDEC-board caveat:** datasheet θJA assumes
+a standard test board in still air; your copper area and enclosure
+change the real TJ (less copper / closed box = hotter). Sanity
+estimate with wide error bars — keep the margin, measure the real
+board. θJC + heatsink sizing is a different model, not this script.
+
+### 5.9 Crystal load caps — `kit/crystal_check.py` (ESTIMATE)
+
+Spec section `crystals`: `[{ref, cl_pf, c1_pf, c2_pf, stray_pf,
+tolerance_pct}]`. `CL_eff = C1·C2/(C1+C2) + stray`. FAIL when
+`CL_eff` is off the crystal's specified `cl_pf` by more than
+`tolerance_pct` (default 10, config `calculators`), WARN past half.
+With `c1_pf`/`c2_pf` absent but `cl_pf` + `stray_pf` declared, the
+script prints the **required equal caps** `C = 2·(CL − stray)`
+(sizing mode; FAIL when `stray ≥ CL` — no positive cap can fix
+that). **`stray_pf` is required and never assumed:** typical total
+stray is roughly 2–7 pF, but the designer estimates it from
+pads/traces/pins — a missing `stray_pf` is an UNKNOWN error.
+**Estimate limits:** stray dominates the error; drive level, ESR /
+negative resistance and startup margin are NOT checked — verify
+those against the MCU + crystal datasheets.
+
+All four calculators share the kit contract: absent section = NOTE +
+SKIP exit 0; present section with a missing/invalid required input =
+UNKNOWN/ERROR exit 1 (bool/NaN/inf rejected, never a traceback,
+never a silent pass); `--json` supported; audit log to stderr.
+
 ---
 
 ## 6. Design methods from other skills (high-priority gaps, v1)
@@ -781,6 +875,45 @@ Power is not "a 5 V rail" — it is a tree with currents. Before routing:
   placement, not the router parameters.
 - **Rule: DRC 0/0 after autorouting does not mean done** — the DFM
   gate (§7.2) and the visual check (§8) follow.
+
+### 6.5 Placement priorities — P0 to P7
+
+Placement is not "arrange the parts" — it is an order of priorities.
+When two rules fight, the higher priority wins. A model that places by
+looks first (even rows, pretty symmetry) produces boards that route
+badly and fail electrically; place in this order instead:
+
+- **P0 mechanics:** connectors and mounting holes on the enclosure
+  coordinates, locked; treat them as immovable obstacles. Connectors
+  on the board edge, opening outward.
+- **P1 safety / isolation:** isolation distances; no live copper under
+  a mounting screw (every non-ground pad/via at least the standoff
+  corner radius + 0.3 mm from the hole centre).
+- **P2 EMI hot loop + critical decoupling:** the switching loop first
+  (input cap → switch → inductor → output cap, as small as possible),
+  feedback on the quiet side; each decoupling cap at the pin it
+  serves, same side, smallest value closest, within 3 mm (§4.6).
+- **P3 datasheet layout priorities:** when a chip's datasheet has a
+  layout section, follow it literally — it outranks every habit.
+- **P4 RF:** GNSS/radio away from switchers, antenna feeds short and
+  50 Ω with ground fencing; nothing under a module that sits flat;
+  only low passives under cards; through-hole pads occupy both sides —
+  never put a bottom part under them.
+- **P5 routing channels:** leave channels for the routes that must
+  pass; above ~50% placement density the problem is board size, not
+  placement — say so instead of cramming.
+- **P6 testability:** test points and debug header reachable with the
+  board mounted (§10 bring-up plan) — placed now, not squeezed in
+  after routing.
+- **P7 order / silkscreen (cosmetics, never beats function):** equal
+  parts aligned, references readable, polarity marks visible, and a
+  legend — pinout of every field connector, every button and LED,
+  board name and revision. Designators serve assembly; the legend
+  serves whoever wires it up.
+
+Flow: floorplan (blocks in signal-flow order) → review stop (§1) →
+exact placement in P0–P7 order → review stop → routing. Critical
+parts are placed by hand; an autorouter never decides loop geometry.
 
 ---
 
@@ -1239,6 +1372,29 @@ Tick every box; any "no" blocks the order.
 - [ ] Power rails brought up one at a time; check each rail voltage
   before connecting loads.
 
+**Bring-up plan — design for it, write it before ordering**
+
+A board that cannot be probed cannot be debugged. These are design
+rules, not afterthoughts (placement priority P6, §6.5):
+
+- **Test points:** one on every power rail plus GND, and on every
+  signal you would need to prove the board works. Test points under a
+  removable module stay reachable with the module removed. Label each
+  test point on the silkscreen with its net name.
+- **Fiducials:** at least 3 on every side that gets SMD assembly;
+  board-only attributes — never in the BOM or CPL.
+- **Debug interface:** SWD/JTAG (or the chip's equivalent) routed to
+  a header or Tag-Connect footprint, with the adapter/cable named in
+  the BOM notes. A board whose MCU cannot be programmed in-circuit is
+  a respin waiting to happen.
+- **Written plan, in order:** 1) visual + short check, 2) power with
+  no loads / chips unpopulated where possible — rail voltages on the
+  test points, 3) program the MCU, 4) peripherals block by block,
+  5) functional tests. Each step states the expected value (from the
+  datasheet/spec, never invented) and what to check when it differs.
+- The plan is part of the review report (§8): a board with no
+  bring-up plan is not ready to order.
+
 ### A real failed board — IronMan-Base-Module (anti-pattern source)
 
 This skill was built from a real board that went wrong. Its mistakes
@@ -1307,7 +1463,11 @@ Windows PC, with no installation). See `kit/README.md` for full usage.
 | `trace_width.py` | IPC-2221 trace width for a current (single value, table, or a CSV of nets) |
 | `rules_check.py` | Spec-first lint (§2): pin on two nets, unknown reference, pin not in the part's pin list (`unknown-pin`), unconnected power pin, power pin in no_connect, forbidden 3-layer board / unsupported layer count, missing decoupling / bulk cap, I2C without pull-up, single-pin net. Bad spec data (wrong types, NaN, strings where lists belong) is reported as a clean error, never a traceback |
 | `fix_corners.py` | **Fixer (not a checker):** chamfers 90° corners to 45° in a `.kicad_pcb` — writes `<name>.fixed.kicad_pcb` by default, `--in-place` only with a `.bak` backup, `--dry-run` changes nothing; acute angles are reported, never fixed. Post-fix regression check (v1.2.3): DRC errors before vs after — warns loudly and exits 1 if the fix made the board worse |
-| `run_all.py` | Runs all four checks on the example files — or on your own board with `--pcb` / `--bom` / `--nets` / `--spec` — and prints one summary |
+| `impedance_check.py` | Differential-pair impedance ESTIMATE (IPC-2141 microstrip/stripline, §5.6) from a spec `diff_pairs` section, or CLI flags; `er` required, never defaulted; prints suggested width |
+| `voltage_drop_check.py` | DC voltage-drop + power-loss ESTIMATE along a power trace (§5.7) from a spec `power_nets` section |
+| `thermal_check.py` | Junction-temperature ESTIMATE `TJ = TA + P·θJA` (§5.8) from a spec `thermal` section; θJA/`tj_max` from the datasheet, never invented; JEDEC-board caveat |
+| `crystal_check.py` | Crystal load-capacitance check + equal-cap sizing (§5.9) from a spec `crystals` section; `stray_pf` required, never assumed |
+| `run_all.py` | Runs all eight checks on the example files — or on your own board with `--pcb` / `--bom` / `--nets` / `--spec` / `--calc-spec` — and prints one summary |
 
 **Rules are user-editable:** all thresholds live in `kit/config.json`
 — edit the numbers there and every script picks them up. The values
@@ -1327,11 +1487,13 @@ unparseable file, bad config).
 
 ---
 
-## 13. What v1.2 does NOT cover
+## 13. What v1.4 does NOT cover
 
-v1.2 covers the 13 capabilities (§4), the high-priority methods
-(§6), the automatic corner fix (§4.4.1) and the reference boards in
-`prototypes/` (§1). These are on the **v1.3 roadmap** (see README.md)
+v1.4 covers the 13 capabilities (§4), the high-priority methods
+(§6, including placement priorities §6.5), the automatic corner fix
+(§4.4.1), the bring-up plan (§10), the four calculators (§5.6–§5.9)
+and the reference boards in
+`prototypes/` (§1). These are on the **roadmap** (see README.md)
 — the skill does not pretend to do them yet:
 
 - EMC pre-compliance check (44 rules, 18 categories)
@@ -1339,9 +1501,6 @@ v1.2 covers the 13 capabilities (§4), the high-priority methods
   substitutes, 5 boards + 2 spares per part)
 - Structured datasheet extraction (typed facts, cache, confidence
   low/medium/high, stop rule)
-- Placement recipes and priorities (P0–P7)
-- Bring-up + test points (fiducials, SWD/JTAG, bring-up plan) — the
-  bring-up checklist in §10 is the v1.0 minimum
 - Full EasyEDA API automation (running bridge + complete command set)
 - Library of verified sub-circuits (LDO, USB-C, ESP32 core, …)
 - DDR length tuning (method: DQS/CK first, mm and ps)

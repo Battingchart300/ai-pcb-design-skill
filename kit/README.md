@@ -7,9 +7,42 @@ small scripts do, and a human reviews the result.**
 Standard library only. No installation, no dependencies. Runs on Windows,
 macOS and Linux with Python 3.8+.
 
-**Version:** 1.2.7 — 2026-11-27
+**Version:** 1.4.0 — 2026-12-13
 
 ## Changelog
+
+### v1.4.0 — 2026-12-13
+
+Four new calculators (SKILL.md §5.6–§5.9), all ESTIMATE-labelled:
+`impedance_check.py` (IPC-2141 differential impedance, microstrip +
+stripline, suggested width, CLI calculator mode; `er` required,
+never defaulted), `voltage_drop_check.py` (DC drop + loss, default
+max 5% of rail), `thermal_check.py` (`TJ = TA + P·θJA`, θJA/`tj_max`
+from the datasheet, never invented, JEDEC-board caveat) and
+`crystal_check.py` (load-cap check + equal-cap sizing; `stray_pf`
+required, never assumed). They read `diff_pairs` / `power_nets` /
+`thermal` / `crystals` sections from a spec JSON: absent section =
+NOTE + SKIP exit 0, present-but-missing-input = UNKNOWN error exit 1.
+Defaults in `config.json` under `calculators`. `run_all.py` runs all
+eight checks (`--calc-spec`, default `examples/calc_spec.json` — a
+clean all-PASS example); on the examples: 4/8 pass, exit 1 (the
+board/BOM/nets/spec examples still fail on purpose). 4 new regression
+fixtures; pytest suite now 50 tests.
+
+### v1.3.0 — 2026-12-13
+
+Silent-pass audit of `rules_check.py` (see SKILL.md / README.md):
+duplicate or missing net names and a pin listed twice in one net are
+now errors (`duplicate-net-name`, `net-missing-name`,
+`duplicate-pin-in-net`); a value of `UNVERIFIED` counts as missing
+(`part-missing-value`); a part with no MPN is an error when config
+`bom.require_mpn` is true (`part-missing-mpn`); a bad `outline_mm` is
+an error (`board-bad-outline`) and an unknown fab warns
+(`unknown-fab`). The decoupling check now requires the capacitor to
+share a net with a declared power pin, and the capacitance parser
+accepts `10µF`, `4.7u`, `100n`, `10mF`. 6 new regression fixtures in
+`examples/`; pytest suite in `tests/` now 22 tests. Example results
+unchanged.
 
 ### v1.2.7 — 2026-11-27
 
@@ -21,7 +54,7 @@ of a string label is now an error (`net-pin-not-a-string`); a
 `Z99.1`) is now an error (`unknown-reference`); a footprint of
 `UNVERIFIED` counts as missing (`part-missing-footprint`, same rule
 as the BOM MPN check, case-insensitive). New regression fixtures in
-`examples/` and a pytest suite in `tests/` (9 tests). Example
+`examples/` and a pytest suite in `tests/` (11 tests). Example
 results unchanged.
 
 ### v1.2.6 — 2026-11-25
@@ -167,7 +200,11 @@ Review fixes (Claude AI + ChatGPT reviews of v1.2.2):
 | `trace_width.py` | IPC-2221 trace width for a current (single value, table, or a CSV of nets) | flags / `.csv` |
 | `rules_check.py` | Spec-first lint: pin on two nets, unknown reference, pin not in the part's pin list, unconnected power pin, forbidden 3-layer board / unsupported layer count, missing decoupling / bulk cap, I2C without pull-up, single-pin net | `spec.json` |
 | `fix_corners.py` | **Fixer, not a checker:** chamfers 90° corners to 45° in a `.kicad_pcb` — writes `<name>.fixed.kicad_pcb` by default; `--in-place` only with a `.bak` backup; `--dry-run` changes nothing; acute angles are reported, never fixed. Post-fix regression check (v1.2.3): DRC errors before vs after — warns loudly and exits 1 if the fix made the board worse | `.kicad_pcb` file |
-| `run_all.py` | Runs all four checks on the example files (or on your files with `--pcb` / `--bom` / `--nets` / `--spec`) and prints one summary | — |
+| `impedance_check.py` | Differential-pair impedance ESTIMATE (IPC-2141 microstrip/stripline), suggested width; `er` required, never defaulted | `spec.json` (`diff_pairs`) or CLI flags |
+| `voltage_drop_check.py` | DC voltage-drop + power-loss ESTIMATE along a power trace | `spec.json` (`power_nets`) |
+| `thermal_check.py` | Junction-temperature ESTIMATE `TJ = TA + P·θJA`; θJA/`tj_max` from datasheet, never invented | `spec.json` (`thermal`) |
+| `crystal_check.py` | Crystal load-capacitance check + equal-cap sizing; `stray_pf` required, never assumed | `spec.json` (`crystals`) |
+| `run_all.py` | Runs all eight checks on the example files (or on your files with `--pcb` / `--bom` / `--nets` / `--spec` / `--calc-spec`) and prints one summary | — |
 
 ## Usage
 
@@ -178,24 +215,37 @@ python bom_check.py examples\sample_bom.csv
 python trace_width.py --current 2 --copper 1 --layer external
 python trace_width.py --check-csv examples\nets.csv
 python rules_check.py examples\spec.json
+python impedance_check.py examples\calc_spec.json
+python impedance_check.py --type microstrip --target 90 --width 0.25 --spacing 0.15 --height 0.21 --er 4.3
+python voltage_drop_check.py examples\calc_spec.json
+python thermal_check.py examples\calc_spec.json
+python crystal_check.py examples\calc_spec.json
 python fix_corners.py examples\sample.kicad_pcb
 python fix_corners.py examples\sample.kicad_pcb --dry-run
 python run_all.py
-python run_all.py --pcb my_board.kicad_pcb --bom my_bom.csv --nets my_nets.csv --spec my_spec.json
+python run_all.py --pcb my_board.kicad_pcb --bom my_bom.csv --nets my_nets.csv --spec my_spec.json --calc-spec my_spec.json
 python drc_check.py examples\sample_clearance.kicad_pcb
 ```
 
 ```bash
 # macOS / Linux
 python3 drc_check.py examples/sample.kicad_pcb
+python3 impedance_check.py examples/calc_spec.json
+python3 voltage_drop_check.py examples/calc_spec.json
+python3 thermal_check.py examples/calc_spec.json
+python3 crystal_check.py examples/calc_spec.json
 python3 fix_corners.py examples/sample.kicad_pcb
 python3 run_all.py
-python3 run_all.py --pcb my_board.kicad_pcb --bom my_bom.csv --nets my_nets.csv --spec my_spec.json
+python3 run_all.py --pcb my_board.kicad_pcb --bom my_bom.csv --nets my_nets.csv --spec my_spec.json --calc-spec my_spec.json
 python3 drc_check.py examples/sample_clearance.kicad_pcb
 ```
 
-With no arguments `run_all.py` checks the example files. With
-`--pcb` / `--bom` / `--nets` / `--spec` it checks your files instead;
+With no arguments `run_all.py` checks the example files (expected:
+4/8 pass, exit 1 — the board/BOM/nets/spec examples fail on purpose,
+the calculator example passes). With `--pcb` / `--bom` / `--nets` /
+`--spec` / `--calc-spec` it checks your files instead; `--calc-spec`
+feeds the four calculators and may be the same file as `--spec`
+(absent calculator sections are SKIP, exit 0).
 each argument is independent (give only the ones you have, the rest
 keep their example defaults). Relative paths are resolved against the
 current directory, absolute paths pass through unchanged.
@@ -244,12 +294,19 @@ changelog), so `--json` output on stdout parses cleanly.
 All thresholds live in `config.json` — edit the numbers there and every
 script picks them up. The values are the skill's **design-to values**
 (stricter than fab minimums). Fab minimums are listed separately under
-`fab_limits` and are the floor, not the target.
+`fab_limits` and are the floor, not the target. The `calculators`
+section holds the v1.4.0 calculator defaults (tolerances, max drop %,
+thermal margin, copper temperature/weight) with a source note;
+per-entry spec values override them. `er`, `theta_ja_c_per_w`,
+`tj_max_c` and `stray_pf` are deliberately not in config — they come
+from your fab stackup / datasheet / layout estimate and the scripts
+refuse to assume them.
 
 ## Examples — expected results
 
 The files in `examples/` contain **intentional errors** (they demonstrate
-what the checks catch). The expected result for each is FAIL:
+what the checks catch), except `calc_spec.json`, which is clean. The
+expected result for each error file is FAIL:
 
 - `sample.kicad_pcb` → `drc_check.py`: **24 errors, 2 warnings**
   - 2× trace too narrow (CANH, 0.12 mm < 0.20 mm)
@@ -290,6 +347,10 @@ what the checks catch). The expected result for each is FAIL:
   - 1× warning: SCL has no pull-up resistor
   - 1× warning: LONELY is a single-pin net
   - 1× warning: U1.7 is in no net and not in no_connect
+- `calc_spec.json` → the four calculators: **all PASS** (the one clean
+  example — it exercises `diff_pairs` microstrip + stripline,
+  `power_nets`, `thermal` and `crystals` check + sizing modes;
+  defaults used are printed as NOTE lines)
 - `sample.kicad_pcb` → `fix_corners.py`: **1 corner fixed** (CANH at
   (110, 102), chamfer 0.50 mm) → writes `sample.fixed.kicad_pcb`.
   `drc_check.py` on the fixed file reports **0 `corner-90` warnings**
@@ -337,5 +398,42 @@ a design rule aimed at a fab that is not the one being used).
   (audit P1: it used to pass).
 
 All four fixtures are covered by `tests/test_rules_check.py`
-(run: `PYTHONPATH=$HOME/.local/lib/python3.12/site-packages
-python3 -m pytest` from the skill root).
+(run: `python3 -m pytest` from the skill root; pytest is the only
+test dependency — `pip install pytest` if missing).
+
+## Regression fixtures (audit 2026-12-13, v1.3.0)
+
+Each must FAIL with exactly one error (they all used to pass):
+
+- `examples/regression_duplicate_net_name.json` — two disjoint nets
+  both named `GND` → `duplicate-net-name`.
+- `examples/regression_net_no_name.json` — a net with an empty name
+  → `net-missing-name`.
+- `examples/regression_duplicate_pin_in_net.json` — `U1.2` listed
+  twice in `GND` → `duplicate-pin-in-net`.
+- `examples/regression_value_unverified.json` — a part whose value
+  is `UNVERIFIED` → `part-missing-value`.
+- `examples/regression_missing_mpn.json` — a part with no MPN
+  → `part-missing-mpn`.
+- `examples/regression_bad_outline.json` — `outline_mm: [-50, 0]`
+  → `board-bad-outline`.
+
+Covered by `tests/test_rules_check.py` (22 tests).
+
+## Regression fixtures (v1.4.0 calculators)
+
+Each must FAIL with exactly one error (before v1.4.0 these sections
+were ignored by every script — a silent pass):
+
+- `examples/regression_calc_impedance.json` — USB pair routed 0.10 mm
+  wide on 0.21 mm dielectric: ESTIMATE Zdiff ~132 Ω vs 90 Ω target →
+  `impedance-out-of-tolerance`.
+- `examples/regression_calc_voltage_drop.json` — 3 A over 100 mm of
+  0.5 mm trace on a 3.3 V rail: ~0.288 V drop (8.7% > 5% max) →
+  `voltage-drop-too-high`.
+- `examples/regression_calc_thermal.json` — 2 W at θJA 50 °C/W,
+  ambient 50 °C: TJ ~150 °C ≥ 125 °C max → `junction-too-hot`.
+- `examples/regression_calc_crystal.json` — 33 pF caps + 5 pF stray on
+  a CL 12.5 pF crystal: CL_eff ~21.5 pF → `load-cap-out-of-tolerance`.
+
+Covered by `tests/test_calc_checks.py` (suite now 50 tests).

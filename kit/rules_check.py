@@ -48,12 +48,25 @@ Checks (the spec-first lint from the skill):
      "UNVERIFIED" counts as missing — same rule as the BOM MPN
      check — new in v1.2.7.)
 
+ 14. Net identity — every net needs a non-empty name, no two nets may
+     share a name, and a pin may not be listed twice in the same net.
+     Two disjoint nets both called "GND" used to pass silently: in the
+     spec they look connected, on the board they are two islands.
+     ERROR. (New in v1.3.0.)
+ 15. Placeholder completeness — a value of "UNVERIFIED" counts as
+     missing (same rule as footprint/MPN); every part needs an MPN
+     when config bom.require_mpn is true (the Stage 1 gate); a board
+     outline_mm, when present, must be [width, height] in positive
+     millimetres. An unknown fab name is a WARNING (the design rules
+     for it are not in config). ERROR/WARNING. (New in v1.3.0.)
+
   0. Structural types — pins / power_pins / net pins must be lists
      of strings: a bare number (power_pins: 42), an object instead
      of a pin label, or any other non-list value is an error.
      ERROR. (New in v1.2.7: non-list values and object pin entries.)
 
-A value like "10uF", "100nF" or "4.7u" is parsed as a capacitance in uF.
+A value like "10uF", "10µF", "100nF", "4.7u" or "100n" is parsed as a
+capacitance in uF (the F is optional when a unit letter is present).
 
 Usage:
     python rules_check.py spec.json [--config config.json] [--json]
@@ -76,25 +89,38 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-VERSION = "1.2.7"
+VERSION = "1.4.0"
 SCRIPT = "rules_check"
 
-CAP_PATTERN = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([unp]?)[fF]\s*$", re.IGNORECASE)
-UNIT_MULT = {"": 1.0, "u": 1.0, "n": 0.001, "p": 0.000001}
+# Capacitance values as models actually write them: "10uF", "10µF"
+# (micro sign U+00B5 or Greek mu U+03BC), "100nF", "4.7u", "100n",
+# "10mF". The old pattern required an ASCII unit letter AND a trailing
+# F, so "10µF" and "4.7u" parsed as None — a real bulk cap then
+# triggered a false no-bulk-cap warning, which trains the model to
+# ignore warnings. A bare "10F" is still read as 10 uF (the historic
+# behaviour of this kit; write "10uF" to be unambiguous).
+CAP_PATTERN = re.compile(
+    r"^\s*(\d+(?:\.\d+)?)\s*([munpµμ]?)([fF]?)\s*$", re.IGNORECASE)
+UNIT_MULT = {"": 1.0, "u": 1.0, "µ": 1.0, "μ": 1.0,
+             "n": 0.001, "p": 0.000001, "m": 1000.0}
 IC_TYPES = {"mcu", "ic", "regulator", "soc", "fpga", "sensor"}
 RAIL_NAMES = {"+3v3", "+5v", "+12v", "vin", "vcc", "vdd", "+3.3v", "+5.0v"}
 
 
 def parse_capacitance_uf(value):
-    """Parse '100nF' / '10uF' / '4.7u' into microfarads, or None."""
+    """Parse '100nF' / '10uF' / '10µF' / '4.7u' / '100n' into uF, or None.
+
+    A bare number ("10") is not a capacitance — it returns None."""
     if not value:
         return None
     m = CAP_PATTERN.match(str(value).strip())
     if not m:
         return None
+    unit = (m.group(2) or "").lower()
+    if not unit and not m.group(3):
+        return None  # bare number, no unit and no F
     number = float(m.group(1))
-    unit = (m.group(2) or "u").lower()
-    return number * UNIT_MULT.get(unit, 1.0)
+    return number * UNIT_MULT.get(unit or "u", 1.0)
 
 
 def parse_pin(pin):
@@ -136,6 +162,17 @@ def check_spec(spec, config):
         raise SetupError("config 'layers' section must be an object")
     allowed_counts = layers_cfg.get("allowed_counts", [1, 2, 4, 6, 8])
     forbidden_counts = layers_cfg.get("forbidden_counts", [3])
+    bom_cfg = config.get("bom", {})
+    if not isinstance(bom_cfg, dict):
+        raise SetupError("config 'bom' section must be an object")
+    # Same switch bom_check.py uses: when MPNs are required in the BOM,
+    # they are required in the spec too (Stage 1 gate). Default true.
+    require_mpn = bom_cfg.get("require_mpn", True) is not False
+    known_fabs = config.get("known_fabs")
+    if not isinstance(known_fabs, list) or not known_fabs:
+        known_fabs = ["jlcpcb", "pcbway", "oshpark", "aisler",
+                      "home-photoresist", "home-toner", "home-cnc"]
+    known_fabs = {str(f).strip().lower() for f in known_fabs}
 
     findings = []
     skipped = []
@@ -286,12 +323,36 @@ def check_spec(spec, config):
             continue  # already reported once above as part-not-an-object
         ref = part.get("ref") or "?"
         value = part.get("value")
-        if not isinstance(value, str) or not value.strip():
+        if (not isinstance(value, str) or not value.strip()
+                or re.match(r"^UNVERIFIED\b", value.strip(),
+                            re.IGNORECASE)):
+            # "UNVERIFIED" as a value used to pass completeness while
+            # the same word as a footprint failed (v1.2.7) — a
+            # placeholder is not a value. (Check 15, v1.3.0.)
             findings.append({"severity": "error", "check": "part-missing-value",
-                             "message": f"part {ref} has no 'value' — every "
-                                        "part needs a value (e.g. "
-                                        "\"ESP32-S3\", \"10k\", \"100nF\")",
+                             "message": f"part {ref} has no 'value' (or it "
+                                        "is UNVERIFIED) — every part needs "
+                                        "a value (e.g. \"ESP32-S3\", "
+                                        "\"10k\", \"100nF\")",
                              "location": f"part {ref}"})
+        if require_mpn:
+            mpn = part.get("mpn")
+            if (not isinstance(mpn, str) or not mpn.strip()
+                    or re.match(r"^UNVERIFIED\b", mpn.strip(),
+                                re.IGNORECASE)):
+                # The spec format (§2) and the Stage 1 gate require an
+                # MPN per part, but the lint never checked it — a spec
+                # with no orderable parts passed gate 0. Same switch
+                # as bom_check.py: config bom.require_mpn.
+                findings.append({"severity": "error",
+                                 "check": "part-missing-mpn",
+                                 "message": f"part {ref} has no 'mpn' (or "
+                                            "it is UNVERIFIED) — every "
+                                            "part needs a manufacturer "
+                                            "part number from the "
+                                            "datasheet (config "
+                                            "bom.require_mpn)",
+                                 "location": f"part {ref}"})
         footprint = part.get("footprint")
         if (not isinstance(footprint, str) or not footprint.strip()
                 or re.match(r"^UNVERIFIED\b", footprint.strip(),
@@ -347,12 +408,50 @@ def check_spec(spec, config):
                              "message": "board has no 'fab' — the fab method "
                                         "(e.g. \"jlcpcb\") is required",
                              "location": "board"})
+        elif board_strict["fab"].strip().lower() not in known_fabs:
+            # Any string used to pass ("banana" included), so the
+            # design rules silently matched no fab at all. Warning,
+            # not error: a fab the config does not know may be real —
+            # but then its limits must be verified and added to config.
+            findings.append({"severity": "warning", "check": "unknown-fab",
+                             "message": f"board fab "
+                                        f"'{board_strict['fab']}' is not "
+                                        "in config known_fabs — its design "
+                                        "rules are not in config; verify "
+                                        "the fab limits on its capability "
+                                        "page and add it to config, or fix "
+                                        "the name",
+                             "location": "board"})
+        outline = board_strict.get("outline_mm")
+        if outline is not None:
+            # outline_mm: [-50, 0] or "big" used to pass silently and
+            # only exploded later, in geometry. (Check 15, v1.3.0.)
+            ok_outline = (
+                isinstance(outline, list) and len(outline) == 2
+                and all(isinstance(v, (int, float))
+                        and not isinstance(v, bool)
+                        and math.isfinite(v) and v > 0
+                        for v in outline))
+            if not ok_outline:
+                findings.append({"severity": "error",
+                                 "check": "board-bad-outline",
+                                 "message": f"board outline_mm is "
+                                            f"{outline!r} — it must be "
+                                            "[width, height] in positive "
+                                            "millimetres, e.g. [50, 40]",
+                                 "location": "board"})
     # (a board that is not a dict is already board-not-an-object,
     # reported by check 10 below)
 
-    # --- pin usage map ------------------------------------------------------
+    # --- pin usage map + check 14: net identity -----------------------------
+    # A net with no name, two nets sharing one name, or a pin listed
+    # twice in one net all used to pass (the duplicate pin even
+    # reported a fake "pin on two nets (GND, GND)"). Two disjoint
+    # "GND" entries are the dangerous one: the spec reads as one
+    # connected ground, the board gets two islands.
     pin_to_nets = {}   # "U1.3" -> [net names]
     net_names = []
+    seen_net_names = set()
     for net in nets_list:
         if not isinstance(net, dict):
             continue  # already reported once above as net-not-an-object
@@ -360,11 +459,38 @@ def check_spec(spec, config):
         if not isinstance(name, str):
             # A non-text net name would crash ', '.join() below — coerce.
             name = "" if name is None else str(name)
+        if not name.strip():
+            findings.append({"severity": "error", "check": "net-missing-name",
+                             "message": "a net has no 'name' — every net "
+                                        "needs a name (e.g. \"GND\", "
+                                        "\"+3V3\", \"SDA\"); an unnamed net "
+                                        "cannot be routed or reviewed",
+                             "location": ""})
+        elif name in seen_net_names:
+            findings.append({"severity": "error",
+                             "check": "duplicate-net-name",
+                             "message": f"net '{name}' is listed twice — "
+                                        "merge the two entries into one "
+                                        "net with all its pins; two "
+                                        "entries with one name hide "
+                                        "unconnected copper",
+                             "location": f"net {name}"})
+        seen_net_names.add(name)
         pins = _pin_list(net.get("pins")) or []
         net_names.append(name)
+        seen_pins = set()
         for pin in pins:
             if not isinstance(pin, str):
                 continue  # already reported by check 0 as net-pin-not-a-string
+            if pin in seen_pins:
+                findings.append({"severity": "error",
+                                 "check": "duplicate-pin-in-net",
+                                 "message": f"pin {pin} is listed twice "
+                                            f"in net '{name}' — list it "
+                                            "once",
+                                 "location": f"net {name}"})
+                continue
+            seen_pins.add(pin)
             pin_to_nets.setdefault(pin, []).append(name)
 
     # --- check 1: pin on two nets (a short) --------------------------------
@@ -519,14 +645,25 @@ def check_spec(spec, config):
                                  "location": f"part {ref}"})
 
     # --- check 5: IC without decoupling -------------------------------------
+    # A capacitor sharing ANY net with the IC used to count — a cap on
+    # a signal net (e.g. a filter cap on SDA) silently satisfied the
+    # decoupling check while the power pins had nothing. When the part
+    # declares power_pins, the cap must share a net with one of those
+    # pins. Without declared power_pins there is nothing stricter to
+    # prove, so the old any-net rule stays as a fallback.
     caps = [p for p in parts.values()
             if str(p.get("ref", "")).startswith("C")]
     for ref, part in parts.items():
         ptype = str(part.get("type", "")).lower()
         if ptype not in IC_TYPES:
             continue
-        part_nets = {n for pin, nets in pin_to_nets.items()
-                     for n in nets if pin.startswith(ref + ".")}
+        power_nets = {n for pnum in _pin_list(part.get("power_pins"))
+                      for n in pin_to_nets.get(f"{ref}.{pnum}", [])}
+        if power_nets:
+            part_nets = power_nets
+        else:
+            part_nets = {n for pin, nets in pin_to_nets.items()
+                         for n in nets if pin.startswith(ref + ".")}
         has_decoupling = False
         for cap in caps:
             cap_nets = {n for pin, nets in pin_to_nets.items()
@@ -699,9 +836,11 @@ def main(argv=None):
           "power-pin-unconnected, power-pin-no-connect, no-decoupling, no-bulk-cap, "
           "i2c-no-pullup, single-pin-net, unconnected-pin, "
           "unknown-pin, forbidden-layer-count, unsupported-layer-count, "
-          "part-missing-value, part-missing-footprint, part-no-pins, "
-          "empty-net, board-missing, board-missing-name, "
-          "board-missing-layers, board-missing-fab",
+          "part-missing-value, part-missing-footprint, part-missing-mpn, "
+          "part-no-pins, empty-net, board-missing, board-missing-name, "
+          "board-missing-layers, board-missing-fab, unknown-fab, "
+          "board-bad-outline, net-missing-name, duplicate-net-name, "
+          "duplicate-pin-in-net",
           file=sys.stderr)
     print(f"checks skipped: {'; '.join(skipped) if skipped else 'none'}", file=sys.stderr)
     print(f"findings: {len(errors)} error(s), {len(warnings)} warning(s)", file=sys.stderr)
