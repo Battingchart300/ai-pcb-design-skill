@@ -1,5 +1,7 @@
 # ai-pcb-design-skill
 
+![version](https://img.shields.io/badge/version-1.4.0-blue) ![tests](https://img.shields.io/badge/tests-361%20passing-brightgreen) ![license](https://img.shields.io/badge/license-MIT-green)
+
 Teach AI models to design PCBs — from a single prompt to a manufacturable board: schematic, layout, DRC checks, KiCad 10+ output and scripts.
 
 **Version:** 1.4.0 — 2026-12-13
@@ -376,3 +378,13 @@ MIT — see `LICENSE`.
 ---
 
 *Made by PTS6845 — https://battingchart300.github.io*
+
+## Why this exists
+
+AI models are confident and wrong about PCB design: they invent component values, forget decoupling capacitors and guess numbers that must come from a datasheet. This skill teaches an AI assistant the opposite workflow — verify every value, run deterministic checks, and only then produce manufacturable KiCad output.
+
+**Design choices:** rules and scripts instead of trust. 361 automated tests cover the checks; addons (PC, drone, camera) extend the base skill for specific board types.
+
+**Hardest part:** making the checks strict enough to catch real mistakes without blocking legitimate designs — solved by separating hard errors from warnings the human decides on.
+
+Made by PTS6845 — https://battingchart300.github.io/
